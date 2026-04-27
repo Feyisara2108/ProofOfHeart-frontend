@@ -8,6 +8,9 @@ import { useRouter } from '@/i18n/routing';
 import { createCampaign, getCampaignCount } from '@/lib/contractClient';
 import { Category, CATEGORY_LABELS, xlmToStroops } from '@/types';
 import { parseContractError } from '@/utils/contractErrors';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import rehypeSanitize from 'rehype-sanitize';
 
 // ---------------------------------------------------------------------------
 // Validation — returns translation keys instead of hardcoded strings
@@ -30,6 +33,7 @@ interface ReviewData {
   hasRevenueSharing: boolean;
   revenueSharePercentage: number;
   estimatedDeadlineTimestamp: number;
+  tags: string[];
 }
 
 function validateForm(
@@ -39,6 +43,7 @@ function validateForm(
   durationDays: string,
   hasRevenueSharing: boolean,
   revenueSharePercentage: number,
+  tags: string[],
 ): FormErrorKeys {
   const errors: FormErrorKeys = {};
 
@@ -93,6 +98,9 @@ export default function CreateCampaignPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isReviewOpen, setIsReviewOpen] = useState(false);
   const [reviewData, setReviewData] = useState<ReviewData | null>(null);
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagInput, setTagInput] = useState('');
+  const [descriptionTab, setDescriptionTab] = useState<'write' | 'preview'>('write');
 
   const DRAFT_KEY = 'proof_of_heart_next_draft';
 
@@ -109,6 +117,7 @@ export default function CreateCampaignPage() {
         if (parsed.hasRevenueSharing !== undefined) setHasRevenueSharing(parsed.hasRevenueSharing);
         if (parsed.revenueSharePercentage !== undefined)
           setRevenueSharePercentage(parsed.revenueSharePercentage);
+        if (parsed.tags) setTags(parsed.tags);
       }
     } catch (e) {
       console.warn('Failed to load draft from localStorage:', e);
@@ -127,12 +136,13 @@ export default function CreateCampaignPage() {
           category,
           hasRevenueSharing,
           revenueSharePercentage,
+          tags,
         }),
       );
     } catch (e) {
       console.warn('Failed to save draft to localStorage:', e);
     }
-  }, [title, description, fundingGoal, durationDays, category, hasRevenueSharing, revenueSharePercentage]);
+  }, [title, description, fundingGoal, durationDays, category, hasRevenueSharing, revenueSharePercentage, tags]);
 
   const isStartup = category === Category.EducationalStartup;
 
@@ -179,6 +189,7 @@ export default function CreateCampaignPage() {
         reviewData.category,
         reviewData.hasRevenueSharing,
         basisPoints,
+        reviewData.tags,
       );
 
       showSuccess(t('successMessage'));
@@ -219,6 +230,7 @@ export default function CreateCampaignPage() {
       durationDays,
       hasRevenueSharing,
       revenueSharePercentage,
+      tags,
     );
 
     if (Object.keys(keys).length > 0) {
@@ -239,6 +251,7 @@ export default function CreateCampaignPage() {
       hasRevenueSharing,
       revenueSharePercentage: hasRevenueSharing ? revenueSharePercentage : 0,
       estimatedDeadlineTimestamp: Math.floor(Date.now() / 1000) + parsedDays * 86400,
+      tags,
     });
     setIsReviewOpen(true);
   };
@@ -327,21 +340,57 @@ export default function CreateCampaignPage() {
             >
               {t('labelDescription')} <span className="text-red-500">*</span>
             </label>
-            <textarea
-              id="description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={1000}
-              rows={5}
-              aria-invalid={Boolean(errorKeys.description)}
-              aria-describedby={errorKeys.description ? 'description-error' : undefined}
-              placeholder={t('placeholderDescription')}
-              className={`w-full px-3 py-2 rounded-lg border text-sm bg-zinc-50 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y transition-colors ${
-                errorKeys.description
-                  ? 'border-red-400 dark:border-red-500'
-                  : 'border-zinc-200 dark:border-zinc-600'
-              }`}
-            />
+            <div className="border border-zinc-200 dark:border-zinc-600 rounded-lg overflow-hidden">
+              <div className="flex border-b border-zinc-200 dark:border-zinc-600">
+                <button
+                  type="button"
+                  onClick={() => setDescriptionTab('write')}
+                  className={`px-4 py-2 text-sm font-medium ${
+                    descriptionTab === 'write'
+                      ? 'bg-zinc-50 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50'
+                      : 'bg-white dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-700'
+                  }`}
+                >
+                  Write
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDescriptionTab('preview')}
+                  className={`px-4 py-2 text-sm font-medium ${
+                    descriptionTab === 'preview'
+                      ? 'bg-zinc-50 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50'
+                      : 'bg-white dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-700'
+                  }`}
+                >
+                  Preview
+                </button>
+              </div>
+              {descriptionTab === 'write' ? (
+                <textarea
+                  id="description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  maxLength={1000}
+                  rows={5}
+                  aria-invalid={Boolean(errorKeys.description)}
+                  aria-describedby={errorKeys.description ? 'description-error' : undefined}
+                  placeholder={t('placeholderDescription')}
+                  className="w-full px-3 py-2 text-sm bg-zinc-50 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 placeholder-zinc-400 focus:outline-none resize-y"
+                />
+              ) : (
+                <div className="px-3 py-2 min-h-[120px] bg-zinc-50 dark:bg-zinc-700 text-sm text-zinc-600 dark:text-zinc-400">
+                  {description.trim() ? (
+                    <div className="prose prose-zinc dark:prose-invert max-w-none">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+                        {description}
+                      </ReactMarkdown>
+                    </div>
+                  ) : (
+                    <span className="italic text-zinc-400">Nothing to preview</span>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="flex justify-between mt-1">
               {err('description') ? (
                 <p id="description-error" className="text-xs text-red-500">
@@ -554,6 +603,49 @@ export default function CreateCampaignPage() {
             </div>
           )}
 
+          {/* Tags */}
+          <div className="space-y-2">
+            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+              {t('labelTags')} <span className="text-xs font-normal text-zinc-400">({t('tagsLimitTip')})</span>
+            </label>
+            <div className={`flex flex-wrap gap-2 p-2 rounded-lg border bg-zinc-50 dark:bg-zinc-700 transition-colors ${tags.length >= 3 ? 'border-zinc-200 dark:border-zinc-600' : 'border-zinc-200 dark:border-zinc-600 focus-within:ring-2 focus-within:ring-blue-500'}`}>
+              {tags.map((tag: string, idx: number) => (
+                <span key={idx} className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-xs font-medium border border-blue-200 dark:border-blue-800 transition-all">
+                  #{tag}
+                  <button
+                    type="button"
+                    onClick={() => setTags(tags.filter((_: string, i: number) => i !== idx))}
+                    className="hover:text-blue-900 dark:hover:text-blue-100 transition-colors"
+                  >
+                    ✕
+                  </button>
+                </span>
+              ))}
+              {tags.length < 3 && (
+                <input
+                  type="text"
+                  value={tagInput}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTagInput(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                  onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      const val = tagInput.trim();
+                      if (val && !tags.includes(val)) {
+                        setTags([...tags, val]);
+                        setTagInput('');
+                      }
+                    }
+                  }}
+                  placeholder={tags.length === 0 ? t('placeholderTags') : ''}
+                  className="flex-1 bg-transparent border-none outline-none text-sm text-zinc-900 dark:text-zinc-50 placeholder-zinc-400 min-w-[120px]"
+                />
+              )}
+            </div>
+            <p className="text-[10px] text-zinc-400 dark:text-zinc-500">
+              {t('tagsHelpText')}
+            </p>
+          </div>
+
           {/* Actions */}
           <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-700">
             <button
@@ -666,6 +758,21 @@ export default function CreateCampaignPage() {
                     {formatReviewDate(reviewData.estimatedDeadlineTimestamp)}
                   </dd>
                 </div>
+
+                {reviewData.tags.length > 0 && (
+                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60 p-3">
+                    <dt className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                      {t('reviewFieldTags')}
+                    </dt>
+                    <dd className="flex flex-wrap gap-2 mt-1.5">
+                      {reviewData.tags.map((tag) => (
+                        <span key={tag} className="px-2 py-0.5 rounded bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-300 text-[10px] font-bold border border-zinc-300 dark:border-zinc-600">
+                          #{tag}
+                        </span>
+                      ))}
+                    </dd>
+                  </div>
+                )}
 
                 <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60 p-3">
                   <dt className="text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
